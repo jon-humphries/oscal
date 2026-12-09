@@ -1,0 +1,80 @@
+{
+  "component-definition": {
+    "uuid": "ab41de5f-9ce3-4c79-a52d-380e5817782c",
+    "metadata": {
+      "title": "Cisco IOS-XE device baseline",
+      "last-modified": "2026-12-09T13:20:00Z",
+      "version": "0.1.0",
+      "oscal-version": "1.1.2"
+    },
+    "components": [
+      {
+        "uuid": "953f6b6d-0d11-4681-b4c6-67e5fe820228",
+        "type": "software",
+        "title": "Cisco IOS-XE network device",
+        "description": "Cisco IOS-XE running on Catalyst switches and routers, configured through Network as Code (.nac.yaml data model). Each rule ID is a check that a policy (for example Rego) can run against the data model or the rendered configuration.",
+        "control-implementations": [
+          {
+            "uuid": "54e8b8ac-4ab3-42eb-9865-69eee6a5a393",
+            "source": "https://raw.githubusercontent.com/usnistgov/oscal-content/master/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json",
+            "description": "Draft mapping of an IOS-XE security baseline to NIST SP 800-53 rev5 controls.",
+            "implemented-requirements": [
+              {
+                "uuid": "04551ca8-de7b-4821-85df-4cf38c1d908f",
+                "control-id": "ac-8",
+                "description": "A system use notification (login banner) is shown before access is granted.",
+                "props": [
+                  {
+                    "name": "rule-id",
+                    "ns": "https://example.com/ns/oscal/pipeline",
+                    "value": "iosxe_login_banner"
+                  }
+                ],
+                "remarks": "Draft mapping. Have your compliance team confirm the control choice and wording."
+              },
+              {
+                "uuid": "1303cc00-25c3-4854-b63b-60fd5df495f0",
+                "control-id": "ac-17",
+                "description": "Remote administrative access uses encrypted, authenticated sessions only. Telnet is disabled on VTY lines.",
+                "props": [
+                  {
+                    "name": "rule-id",
+                    "ns": "https://example.com/ns/oscal/pipeline",
+                    "value": "iosxe_vty_ssh_only"
+                  }
+                ],
+                "remarks": "Draft mapping. Have your compliance team confirm the control choice and wording."
+              },
+              {
+                "uuid": "e9e643f3-cdbf-413d-9981-16388afc7597",
+                "control-id": "au-8",
+                "description": "Devices synchronise time with approved NTP servers so audit records carry reliable timestamps.",
+                "props": [
+                  {
+                    "name": "rule-id",
+                    "ns": "https://example.com/ns/oscal/pipeline",
+                    "value": "iosxe_ntp_servers"
+                  }
+                ],
+                "remarks": "Draft mapping. Have your compliance team confirm the control choice and wording."
+              },
+              {
+                "uuid": "19084ace-6a58-4c52-8bd0-884ba50eb7c3",
+                "control-id": "au-12",
+                "description": "Devices send audit records to a remote syslog server.",
+                "props": [
+                  {
+                    "name": "rule-id",
+                    "ns": "https://example.com/ns/oscal/pipeline",
+                    "value": "iosxe_logging_remote"
+                  }
+                ],
+                "remarks": "Draft mapping. Have your compliance team confirm the control choice and wording."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

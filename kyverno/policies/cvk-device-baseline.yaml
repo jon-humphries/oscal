@@ -1,0 +1,52 @@
+# Baseline for CiscoDevice resources (Cisco Virtual Kubelet, apiVersion cisco.vk/v1alpha1).
+# Rule names are the rule IDs that the OSCAL component definition refers to.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: cvk-device-baseline
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: cvk-tls-enabled
+      match:
+        any:
+          - resources:
+              kinds:
+                - CiscoDevice
+      validate:
+        message: "spec.tls.enabled must be true."
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.spec.tls.enabled || `false` }}"
+                operator: NotEquals
+                value: true
+
+    - name: cvk-tls-verify
+      match:
+        any:
+          - resources:
+              kinds:
+                - CiscoDevice
+      validate:
+        message: "spec.tls.insecureSkipVerify must not be true."
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.spec.tls.insecureSkipVerify || `false` }}"
+                operator: Equals
+                value: true
+
+    - name: cvk-credentials-secret
+      match:
+        any:
+          - resources:
+              kinds:
+                - CiscoDevice
+      validate:
+        message: "spec.credentialSecretRef.name must reference a Secret."
+        pattern:
+          spec:
+            credentialSecretRef:
+              name: "?*"

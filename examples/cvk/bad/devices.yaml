@@ -1,0 +1,30 @@
+# cat9000-1: TLS verification is skipped and no credentials Secret is referenced.
+apiVersion: cisco.vk/v1alpha1
+kind: CiscoDevice
+metadata:
+  name: cat9000-1
+  namespace: default
+spec:
+  driver: XE
+  address: "192.168.1.100"
+  port: 443
+  username: admin
+  tls:
+    enabled: true
+    insecureSkipVerify: true
+---
+# cat9000-2: TLS is off.
+apiVersion: cisco.vk/v1alpha1
+kind: CiscoDevice
+metadata:
+  name: cat9000-2
+  namespace: default
+spec:
+  driver: XE
+  address: "192.168.1.101"
+  port: 80
+  username: admin
+  credentialSecretRef:
+    name: cat9000-2-creds
+  tls:
+    enabled: false

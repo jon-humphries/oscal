@@ -1,0 +1,15 @@
+---
+iosxe:
+  devices:
+    - name: SWITCH1
+      host: 10.1.1.1
+      configuration:
+        system:
+          hostname: SWITCH1
+        line:
+          vtys:
+            - number_from: 0
+              number_to: 15
+              transport_input:
+                - ssh
+                - telnet

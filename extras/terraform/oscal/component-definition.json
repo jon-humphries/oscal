@@ -1,0 +1,64 @@
+{
+  "component-definition": {
+    "uuid": "7501565d-2b9f-4a9c-ae11-77c29cd7c754",
+    "metadata": {
+      "title": "Terraform guardrails",
+      "last-modified": "2026-12-09T11:00:00Z",
+      "version": "0.1.0",
+      "oscal-version": "1.1.2"
+    },
+    "components": [
+      {
+        "uuid": "9b2c35df-0922-4db8-afb1-9df5b578418d",
+        "type": "validation",
+        "title": "Terraform plan policies",
+        "description": "OPA/Rego policies that check the Terraform plan JSON in CI before anything is applied.",
+        "control-implementations": [
+          {
+            "uuid": "301fe231-13fd-46fd-ba9a-4da7f1bd1538",
+            "source": "https://raw.githubusercontent.com/usnistgov/oscal-content/master/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json",
+            "description": "Example mapping of Terraform guardrails to NIST SP 800-53 rev5 controls. Have your compliance team confirm the control choices.",
+            "implemented-requirements": [
+              {
+                "uuid": "4cc96ceb-9cca-41db-83e1-9409e5a64f9a",
+                "control-id": "sc-7",
+                "description": "Security groups must not allow SSH (port 22) from the whole internet.",
+                "props": [
+                  {
+                    "name": "rule-id",
+                    "ns": "https://example.com/ns/oscal/pipeline",
+                    "value": "tf_no_open_ssh"
+                  }
+                ]
+              },
+              {
+                "uuid": "4c9c8c92-efff-4c76-8ac9-ede48a16ae92",
+                "control-id": "sc-28",
+                "description": "Block storage volumes must be encrypted at rest.",
+                "props": [
+                  {
+                    "name": "rule-id",
+                    "ns": "https://example.com/ns/oscal/pipeline",
+                    "value": "tf_encrypted_volumes"
+                  }
+                ]
+              },
+              {
+                "uuid": "a262545b-a936-4434-aae5-f7a3401bd7ee",
+                "control-id": "cm-8",
+                "description": "Key resources must carry an owner tag so every component has a named owner in the inventory.",
+                "props": [
+                  {
+                    "name": "rule-id",
+                    "ns": "https://example.com/ns/oscal/pipeline",
+                    "value": "tf_owner_tag"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+---
+meraki:
+  domains:
+    - name: EU
+      organizations:
+        - name: Corp
+          networks:
+            - name: Branch1
+              product_types:
+                - appliance
+                - wireless
+                - switch
+              syslog_servers:
+                - host: 192.168.5.24
+                  port: 514
+                  roles:
+                    - Appliance event log
+              appliance:
+                security_intrusion:
+                  mode: prevention
+              wireless:
+                ssids:
+                  - name: CORP
+                    ssid_number: "0"
+                    enabled: true
+                    auth_mode: 8021x-radius
+                  - name: GUEST
+                    ssid_number: "1"
+                    enabled: true
+                    auth_mode: psk
+                    encryption_mode: wpa
+                    wpa_encryption_mode: WPA2 only

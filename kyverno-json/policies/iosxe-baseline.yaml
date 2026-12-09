@@ -1,0 +1,39 @@
+# The four IOS-XE checks from policy/iosxe.rego, written for kyverno-json.
+# Input: one flattened device (scripts/flatten_iosxe.py), not the raw NaC YAML.
+# Rule names are the same rule IDs that oscal/component-definition-iosxe.json refers to.
+apiVersion: json.kyverno.io/v1alpha1
+kind: ValidatingPolicy
+metadata:
+  name: iosxe-baseline
+spec:
+  rules:
+    - name: iosxe_ntp_servers
+      assert:
+        all:
+          - message: No NTP server defined at global, device group or device level
+            check:
+              (length(ntp_servers) > `0`): true
+
+    - name: iosxe_logging_remote
+      assert:
+        all:
+          - message: No remote syslog host defined at global, device group or device level
+            check:
+              (length(logging_hosts) > `0`): true
+
+    - name: iosxe_login_banner
+      assert:
+        all:
+          - message: No login banner defined at global, device group or device level
+            check:
+              (length(banner) > `0`): true
+
+    - name: iosxe_vty_ssh_only
+      assert:
+        all:
+          - message: A VTY line allows Telnet
+            check:
+              # ~. means: check every element of the vtys list
+              ~.vtys:
+                (contains(transport_input, 'telnet')): false
+                (transport_input_all): false

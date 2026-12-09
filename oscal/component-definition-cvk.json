@@ -1,0 +1,67 @@
+{
+  "component-definition": {
+    "uuid": "9a55568c-fe86-4529-809d-ae7c899ec7b7",
+    "metadata": {
+      "title": "Cisco Virtual Kubelet device onboarding",
+      "last-modified": "2026-12-09T14:30:00Z",
+      "version": "0.1.0",
+      "oscal-version": "1.1.2"
+    },
+    "components": [
+      {
+        "uuid": "028e290b-ca7d-4c5f-b158-122a18f925e5",
+        "type": "software",
+        "title": "Cisco Virtual Kubelet (CiscoDevice resources)",
+        "description": "Kubernetes resources that onboard Cisco IOS-XE devices to a cluster through Cisco Virtual Kubelet. Each rule ID is a Kyverno rule name that checks a CiscoDevice resource.",
+        "control-implementations": [
+          {
+            "uuid": "cc6ffe44-b5e7-4427-98cb-0633f3536481",
+            "source": "https://raw.githubusercontent.com/usnistgov/oscal-content/master/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json",
+            "description": "Draft mapping of a CiscoDevice baseline to NIST SP 800-53 rev5 controls.",
+            "implemented-requirements": [
+              {
+                "uuid": "2f20e1ec-353a-4192-8514-b72abc316db0",
+                "control-id": "sc-8",
+                "description": "Management traffic from the cluster to the device is protected with TLS.",
+                "props": [
+                  {
+                    "name": "rule-id",
+                    "ns": "https://example.com/ns/oscal/pipeline",
+                    "value": "cvk-tls-enabled"
+                  }
+                ],
+                "remarks": "Draft mapping. Have your compliance team confirm the control choice and wording."
+              },
+              {
+                "uuid": "65fdf60e-44bd-471e-a44d-449de5cf8dbc",
+                "control-id": "sc-23",
+                "description": "The cluster verifies the device's TLS certificate; verification is not skipped.",
+                "props": [
+                  {
+                    "name": "rule-id",
+                    "ns": "https://example.com/ns/oscal/pipeline",
+                    "value": "cvk-tls-verify"
+                  }
+                ],
+                "remarks": "Draft mapping. Have your compliance team confirm the control choice and wording."
+              },
+              {
+                "uuid": "74b9a007-1dbb-43fe-850b-edac1c4721ac",
+                "control-id": "ia-5",
+                "description": "The device credential is held in a Kubernetes Secret and referenced, not written into the resource.",
+                "props": [
+                  {
+                    "name": "rule-id",
+                    "ns": "https://example.com/ns/oscal/pipeline",
+                    "value": "cvk-credentials-secret"
+                  }
+                ],
+                "remarks": "Draft mapping. Have your compliance team confirm the control choice and wording."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

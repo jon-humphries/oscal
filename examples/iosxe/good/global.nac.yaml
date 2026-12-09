@@ -1,0 +1,24 @@
+---
+iosxe:
+  global:
+    configuration:
+      ntp:
+        servers:
+          - ip: 129.6.15.28
+            prefer: true
+      logging:
+        hosts:
+          - ip: 192.168.5.24
+            transport_udp_ports:
+              - 514
+      banner:
+        login: "Authorised use only. Activity is monitored."
+  device_groups:
+    - name: SWITCHES
+      configuration:
+        line:
+          vtys:
+            - number_from: 0
+              number_to: 15
+              transport_input:
+                - ssh

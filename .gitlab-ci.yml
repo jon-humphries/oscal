@@ -1,0 +1,74 @@
+# One story: controls (OSCAL) -> checks -> report, with two engines.
+# Track A (OPA/Rego): IOS-XE Network as Code YAML (intent) and running-config (state).
+# Track B (Kyverno): Cisco Virtual Kubelet CiscoDevice resources on Kubernetes.
+# Both tracks map to NIST controls through OSCAL component definitions.
+
+stages: [validate, prepare, check, report]
+
+variables:
+  IOSXE_DATA: examples/iosxe/good          # folder of IOS-XE *.nac.yaml files
+  CVK_DATA: examples/cvk/good              # CiscoDevice YAML for Kyverno (Track B)
+  KYVERNO_VERSION: v1.19.2                 # check the release page for the exact CLI asset name
+  IOSXE_STATE: examples/iosxe/state/good   # 'show running-config' files, one per device (<name>.cfg)
+
+# 1. Are the OSCAL files valid? (Trestle checks schema and duplicate UUIDs on import.)
+oscal-validate:
+  stage: validate
+  image: python:3.12-slim
+  script:
+    - pip install compliance-trestle
+    - mkdir -p /tmp/ws && cd /tmp/ws && trestle init
+    - |
+      for f in "$CI_PROJECT_DIR"/oscal/*.json; do
+        trestle import -f "$f" -o "$(basename "$f" .json)"
+      done
+
+# 2. Turn the inputs into JSON: merged YAML (intent) and parsed running-config (state).
+# To check a live device, add a job before this one that saves 'show running-config' to $IOSXE_STATE/<name>.cfg.
+prepare:
+  stage: prepare
+  image: python:3.12-slim
+  script:
+    - pip install pyyaml
+    - python scripts/merge_yaml.py "$IOSXE_DATA" > merged-iosxe.json
+    - python scripts/parse_running_config.py "$IOSXE_STATE" > state-iosxe.json
+  artifacts:
+    paths: [merged-iosxe.json, state-iosxe.json]
+
+# 3. Track A: run the Rego rules. The IOS-XE rules run twice: on the intent and on the device state.
+rego:
+  stage: check
+  image:
+    name: openpolicyagent/opa:latest-debug   # pin a version tag for reproducible runs
+    entrypoint: [""]
+  needs: [prepare]
+  script:
+    - opa test policy/ -v
+    - opa eval --format json -i merged-iosxe.json -d policy/iosxe.rego "data.nac.iosxe.summary" > intent-iosxe.json
+    - opa eval --format json -i state-iosxe.json -d policy/iosxe.rego "data.nac.iosxe.summary" > state-iosxe-result.json
+  artifacts:
+    paths: [intent-iosxe.json, state-iosxe-result.json]
+
+# 3b. Track B: run Kyverno on the CiscoDevice resources. No cluster needed: the CLI reads files.
+kyverno-cvk:
+  stage: check
+  image: alpine:3.20
+  script:
+    - apk add --no-cache curl python3 py3-yaml
+    - curl -sSL "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/kyverno-cli_${KYVERNO_VERSION}_linux_x86_64.tar.gz" | tar xz kyverno
+    - ./kyverno apply kyverno/policies/cvk-device-baseline.yaml --resource "$(ls "$CVK_DATA"/*.yaml | paste -sd, -)" --policy-report --output-format json > kyverno-report.json || true
+    - python3 scripts/kyverno_to_summary.py kyverno/policies/cvk-device-baseline.yaml kyverno-report.json > intent-cvk.json
+  artifacts:
+    paths: [kyverno-report.json, intent-cvk.json]
+
+# 4. Join each result to its NIST control. Any failing control fails the pipeline.
+control-report:
+  stage: report
+  image: python:3.12-slim
+  needs: [rego, kyverno-cvk]
+  script:
+    - rc=0
+    - echo "== IOS-XE intent (YAML) ==";  python scripts/report.py intent-iosxe.json oscal/component-definition-iosxe.json || rc=1
+    - echo "== IOS-XE state (device) =="; python scripts/report.py state-iosxe-result.json oscal/component-definition-iosxe.json || rc=1
+    - echo "== Kubernetes: CiscoDevice (Kyverno) =="; python scripts/report.py intent-cvk.json oscal/component-definition-cvk.json || rc=1
+    - exit $rc

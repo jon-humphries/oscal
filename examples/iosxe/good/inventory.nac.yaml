@@ -1,0 +1,10 @@
+---
+iosxe:
+  devices:
+    - name: SWITCH1
+      host: 10.1.1.1
+      device_groups:
+        - SWITCHES
+      configuration:
+        system:
+          hostname: SWITCH1
