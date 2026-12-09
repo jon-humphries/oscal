@@ -1,6 +1,7 @@
 # IOS-XE Network-as-Code pipeline with a compliance gate, driven by nac-cli (https://github.com/netascode/nac-cli)
 #
-# Flow: nac-validate -> opa-compliance (OPA/Rego, blocks on any violation) -> nac-plan -> nac-apply (manual) -> nac-test
+# Flow: nac-validate (also renders model.yaml) -> opa-compliance (OPA/Rego on model.yaml, blocks on any violation)
+#       -> nac-plan -> nac-apply (manual) -> nac-test
 # The opa-compliance job needs `opa` (1.x), python3 and PyYAML in its container; see OPA_CI_IMAGE below.
 #
 # Required CI/CD variables (Settings > CI/CD > Variables):
@@ -67,35 +68,39 @@ nac-validate:
   extends: .nac
   stage: validate
   script:
-    # Renders the model (model.yaml) and runs nac-validate (schema + semantic rules).
+    # nac validate first renders the merged data model: it runs a targeted `terraform apply`
+    # on local_sensitive_file.model only (no device is contacted), which writes model.yaml.
+    # It then runs nac-validate (schema + semantic rules) against that file.
     - nac validate --artifacts
   artifacts:
     when: always
+    # model.yaml holds the merged data, including any plaintext secrets in data/. Keep it
+    # short-lived and limited to project members with at least the Developer role.
+    access: developer
     paths:
       - validate.txt
-    expire_in: 1 week
+      - model.yaml
+    expire_in: 1 day
 
 opa-compliance:
   stage: compliance
   image: $OPA_CI_IMAGE
+  needs: [nac-validate]          # downloads model.yaml from nac-validate
   script:
     - command -v opa >/dev/null || { echo "opa not found in $OPA_CI_IMAGE"; exit 2; }
     - pip install --quiet pyyaml
     # 1. Policy unit tests: the rules themselves must be sound before they judge the data.
     - opa test policy/ -v
-    # 2. Merge the *.nac.yaml files in data/ into the single document the Rego reads.
-    - python3 scripts/merge_yaml.py data > merged-model.json
-    # 3. Evaluate the rules against the merged data model.
-    - opa eval --format json -i merged-model.json -d policy/iosxe.rego "data.nac.iosxe.summary" > opa-result.json
-    # 4. Join violations to NIST controls, write the HTML and JUnit artifacts, exit 1 on any violation.
-    - python3 scripts/compliance_report.py opa-result.json "$OSCAL_COMPONENT" merged-model.json compliance-report
+    # 2. Evaluate the rules against the rendered model. OPA reads the YAML directly.
+    - opa eval --format json -i model.yaml -d policy/iosxe.rego "data.nac.iosxe.summary" > opa-result.json
+    # 3. Join violations to NIST controls, write the HTML and JUnit artifacts, exit 1 on any violation.
+    - python3 scripts/compliance_report.py opa-result.json "$OSCAL_COMPONENT" model.yaml compliance-report
   artifacts:
     when: always
     expose_as: "Compliance report"
     paths:
       - compliance-report/compliance.html
       - compliance-report/junit.xml
-      - merged-model.json
       - opa-result.json
     reports:
       junit: compliance-report/junit.xml

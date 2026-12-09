@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Turn an OPA result into pipeline artifacts: HTML report, JUnit XML and a text summary.
 
-Usage: compliance_report.py <opa-result.json> <component-definition.json> <merged-model.json> <outdir>
+Usage: compliance_report.py <opa-result.json> <component-definition.json> <model.yaml|json> <outdir>
 
 Writes <outdir>/compliance.html and <outdir>/junit.xml, prints the per-control text report,
-and exits 1 if any rule fails or if Rego and OSCAL disagree. Standard library only.
+and exits 1 if any rule fails or if Rego and OSCAL disagree. Needs PyYAML (the model is the
+YAML that `nac validate` renders; JSON also works).
 """
 import html
 import json
 import pathlib
 import sys
 import xml.etree.ElementTree as ET
+
+import yaml
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from report import load, oscal_rules  # noqa: E402
@@ -31,7 +34,7 @@ def evaluate(opa_path, cd_path, model_path):
     summary = load(opa_path)["result"][0]["expressions"][0]["value"]
     rego_rules, violations = set(summary["rules"]), summary["violations"]
     mapping, planned = oscal_rules(load(cd_path))
-    devices = [d["name"] for d in load(model_path).get("iosxe", {}).get("devices", [])]
+    devices = [d["name"] for d in (yaml.safe_load(open(model_path)) or {}).get("iosxe", {}).get("devices", [])]
     problems = [f"Rego rule '{r}' is not mapped to a control in OSCAL" for r in sorted(rego_rules - set(mapping))]
     problems += [f"OSCAL names rule '{r}' but no Rego rule implements it"
                  for r in sorted(set(mapping) - planned - rego_rules)]

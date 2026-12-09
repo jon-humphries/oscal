@@ -10,7 +10,7 @@ A beginner lab that shows compliance as code for Cisco IOS-XE inside a GitLab pi
 
 Track B (Kyverno on Cisco Virtual Kubelet `CiscoDevice`), the kyverno-json example and the running-config state check are **parked**: their files remain (`kyverno/`, `kyverno-json/`, `examples/cvk`, related scripts, `oscal/component-definition-cvk.json`) but the pipeline and the guide no longer use them. The old guide is `docs/lab-guide-legacy-two-track.md`.
 
-Pipeline: `nac-validate -> opa-compliance -> nac-plan -> nac-apply (manual, default branch) -> nac-test`. Layout copied from `~/dev/ios-xe-netascode`.
+Pipeline: `nac-validate (renders model.yaml via a targeted apply of the module's model file) -> opa-compliance (OPA reads model.yaml) -> nac-plan -> nac-apply (manual, default branch) -> nac-test`. Layout copied from `~/dev/ios-xe-netascode`.
 
 ## Layout
 
@@ -19,7 +19,7 @@ data/         IOS-XE *.nac.yaml (inventory + RT1-RT3 config, deliberately weak b
 main.tf, versions.tf, nac.yaml, schema/, tests/   Terraform + nac-cli setup, as in ios-xe-netascode
 policy/       Rego rules and tests
 oscal/        component definitions (iosxe used)
-scripts/      merge_yaml.py, compliance_report.py (HTML + JUnit), report.py (text, imported by compliance_report)
+scripts/      compliance_report.py (HTML + JUnit), report.py (text, imported by it); merge_yaml.py is an offline approximation only
 examples/     older sample inputs (iosxe good/bad, state, cvk)
 .gitlab-ci.yml  OPA gate job: opa-compliance
 ```
@@ -32,22 +32,22 @@ Policies know only rule IDs (Rego rule names, Kyverno rule names). Each OSCAL `i
 
 ```bash
 opa test policy/ -v                       # 11 tests, passing
-python3 scripts/merge_yaml.py data > merged-model.json
-opa eval --format json -i merged-model.json -d policy/iosxe.rego "data.nac.iosxe.summary" > opa-result.json
-python3 scripts/compliance_report.py opa-result.json oscal/component-definition-iosxe.json merged-model.json compliance-report
+nac init && nac validate                  # renders model.yaml (needs terraform + module access)
+opa eval --format json -i model.yaml -d policy/iosxe.rego "data.nac.iosxe.summary" > opa-result.json
+python3 scripts/compliance_report.py opa-result.json oscal/component-definition-iosxe.json model.yaml compliance-report
 ```
 
 Use the repo venv (`source bin/activate`) for PyYAML.
 
 ## Status
 
-**Run:** the 11 Rego tests; merge, OPA and report on `data/` (blocks with 15 violations, exit 1); the same on a remediated copy (passes, exit 0); the HTML and JUnit outputs are generated and the JUnit parses.
+**Run:** the 11 Rego tests; OPA reads a rendered `model.yaml` (from `~/dev/ios-xe-netascode`, stale: no VTY lines) directly; with `merge_yaml.py` standing in for the render, the report blocks `data/` with 15 violations (exit 1) and passes on a remediated copy (exit 0); the HTML and JUnit outputs are generated and the JUnit parses.
 
-**Not run:** the GitLab pipeline (`expose_as`, junit upload, the `opa` runner image via `OPA_CI_IMAGE`), and `nac validate/plan/apply/test` from this repo. Known weak points:
+**Not run:** the GitLab pipeline (`access: developer`, `expose_as`, junit upload, `model.yaml` passing between jobs, the `opa` runner image via `OPA_CI_IMAGE`); `nac validate/plan/apply/test` from this repo; the Rego on a fresh render of this repo's `data/` (module defaults could change results). Known weak points:
 
-- The gate merges with `merge_yaml.py`, which does not resolve NaC templates, variables or inheritance, so rules see the data as written, not module defaults. See next step 6 about the utils provider merge.
+- `model.yaml` holds plaintext lab passwords from `data/`, so it is a short-lived, developer-only artifact. Keep it out of the report artifacts.
+- The validate job's targeted render writes to Terraform state; `nac-plan` may show the model file as a pending add because it runs in a fresh container (same as the reference pipeline).
 - All NIST control mappings are drafts for a compliance team to confirm.
-- `data/` has plaintext lab passwords from the reference repo.
 
 ## Decisions to keep
 
@@ -68,4 +68,4 @@ Use the repo venv (`source bin/activate`) for PyYAML.
 3. Use Trestle/C2P property names; split vendor claim and validation checks.
 4. Emit OSCAL Assessment Results instead of a text report.
 5. Parked: running-config state check (post-apply drift job) and Track B (Kyverno on CVK). Restore from `docs/lab-guide-legacy-two-track.md` and `scripts/` when needed.
-6. Amend the lab guide (`docs/lab-guide.md` and its Claude Doc source) for the merge step. The lab will use the utils provider's merge output (`utils_yaml_merge`) instead of `scripts/merge_yaml.py`. Until then the pipeline, guide and scripts use `merge_yaml.py`. Before switching: confirm the provider's output format (believed to be YAML, which `opa eval -i` can read, so the JSON conversion may be unnecessary), and compare its output with `merge_yaml.py` on `data/` (list and same-`name` merging, `!env` tags). Keep `merge_yaml.py` as a fallback. Update README, this file and `.gitlab-ci.yml` to match.
+6. Done in the pipeline and guide: the gate uses the utils provider's merged output (`model.yaml`). Remaining: confirm on a real run that the rules and the Part 4 exercise give the same results on the fresh render as on the `merge_yaml.py` stand-in, then update the Claude Doc copy of the guide.

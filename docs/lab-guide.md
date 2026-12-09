@@ -36,9 +36,9 @@ By the end you can explain why the check runs before `terraform plan`, read the 
 | `tests/templates/` | `nac test` checks run after apply |
 | `policy/` | Rego rules and their unit tests |
 | `oscal/` | OSCAL component definitions (`component-definition-cvk.json` belongs to the unused Track B) |
-| `scripts/` | `merge_yaml.py`, `compliance_report.py`, `report.py` |
+| `scripts/` | `compliance_report.py`, `report.py`; `merge_yaml.py` is an offline approximation only |
 
-NaC data is ordinary YAML split over many files. Nothing in `data/` is converted by hand: the pipeline merges the files itself (Part 2).
+NaC data is ordinary YAML split over many files. Nothing in `data/` is converted by hand: the Terraform module merges the files and applies its defaults, and the pipeline exports the result (Part 2).
 
 ## Part 2: The pipeline
 
@@ -46,15 +46,15 @@ Pipelines run on merge requests and on the default branch. `nac-apply` is manual
 
 | Stage | Job | What it does |
 | --- | --- | --- |
-| validate | `nac-validate` | Schema and semantic checks of the NaC data (`nac validate`) |
-| compliance | `opa-compliance` | The gate. Runs `opa test`, merges `data/` to `merged-model.json`, runs the Rego, writes the report. Exits 1 on any violation |
+| validate | `nac-validate` | Renders the merged data model to `model.yaml` (a targeted `terraform apply` of the module's model file only; no device is touched), then runs schema and semantic checks (`nac validate`) |
+| compliance | `opa-compliance` | The gate. Runs `opa test`, evaluates the Rego on `model.yaml`, writes the report. Exits 1 on any violation |
 | plan | `nac-plan` | `terraform plan` through `nac plan`, saved as an artifact |
 | apply | `nac-apply` | Applies the saved plan. Manual, default branch only |
 | test | `nac-test` | Verifies the deployed devices |
 
 **Why the gate is before plan.** A change that breaks a control never reaches Terraform, so nobody can approve and apply it by mistake. `nac-validate` answers "is this valid NaC?". `opa-compliance` answers "is it allowed?".
 
-**Why there is a merge step.** The Rego reads one document with `iosxe.global`, `iosxe.device_groups` and `iosxe.devices`, but NaC data is spread over many files, and `opa eval` takes one input. `merge_yaml.py` combines the files and writes the result as `merged-model.json`. OPA can read YAML itself; the merge is the point, not the format.
+**Where the merged data comes from.** NaC data is spread over many files, and `opa eval` takes one input. The Terraform utils provider, inside the `nac-iosxe` module, merges the files and applies the module defaults. `nac validate` exports that result as `model.yaml` before anything is deployed, and OPA reads the YAML directly, so no conversion is needed. The rules therefore judge the same data Terraform would push. `model.yaml` can contain secrets from `data/`, so `nac-validate` keeps it for one day and limits access to Developers and above. The compliance report does not include it.
 
 **Reading the result.** Open the job's *Browse* artifacts page, or the *Compliance report* link on the merge request, and open `compliance.html`. It shows the verdict, a result per control, a device by control grid, and every violation with its message. `junit.xml` appears in the merge request's Tests tab, one test case per rule and device.
 
@@ -110,27 +110,28 @@ iosxe:
 
 ## Part 5: Run the checks locally
 
-The same steps the `opa-compliance` job runs. Needs Python 3 with PyYAML and `opa` 1.x.
+The same steps as the pipeline. Needs Terraform, `nac-cli`, `opa` 1.x, Python 3 with PyYAML, and access to the module repository named in `main.tf`. Add a `backend_override.tf` with `terraform { backend "local" {} }` to avoid GitLab state.
 
 ```bash
+nac init && nac validate          # renders model.yaml, then validates
 opa test policy/ -v
-python3 scripts/merge_yaml.py data > merged-model.json
-opa eval --format json -i merged-model.json -d policy/iosxe.rego "data.nac.iosxe.summary" > opa-result.json
-python3 scripts/compliance_report.py opa-result.json oscal/component-definition-iosxe.json merged-model.json compliance-report
+opa eval --format json -i model.yaml -d policy/iosxe.rego "data.nac.iosxe.summary" > opa-result.json
+python3 scripts/compliance_report.py opa-result.json oscal/component-definition-iosxe.json model.yaml compliance-report
 open compliance-report/compliance.html
 ```
 
-The last script prints the per-control table and exits 1 if anything fails.
+The last script prints the per-control table and exits 1 if anything fails. Without Terraform, `python3 scripts/merge_yaml.py data > model.json` approximates the merge, without defaults, templates or variables, and can replace `model.yaml`.
 
 ## What is verified and what is not
 
-**Run and confirmed:** the 11 Rego tests pass; the merge, `opa eval` and report steps block the shipped RT1 to RT3 data with 15 violations (exit 1), and pass after the fix in Part 4 (exit 0); the HTML and JUnit files are generated and the JUnit parses.
+**Run and confirmed:** the 11 Rego tests pass; OPA reads a `model.yaml` rendered by the module directly (taken from the `ios-xe-netascode` reference repo, which predates its VTY lines); with `merge_yaml.py` output standing in for the render, the report blocks the shipped RT1 to RT3 data with 15 violations (exit 1) and passes after the fix in Part 4 (exit 0); the HTML and JUnit files are generated and the JUnit parses.
 
-**Not yet run:** the GitLab pipeline itself (including `expose_as`, the JUnit upload and the `opa` runner image), `nac validate`, `nac plan`, `nac apply` and `nac test` from this repository, and the Terraform module access from the runner.
+**Not yet run:** the GitLab pipeline itself (including `access: developer`, `expose_as`, the JUnit upload, passing `model.yaml` between jobs and the `opa` runner image); `nac validate` (the targeted render), `nac plan`, `nac apply` and `nac test` from this repository; the Terraform module access from the runner; and the Rego against a fresh render of this repo's `data/`. Part 4's counts and its fix come from the `merge_yaml.py` stand-in, so confirm them on the first real run.
 
 **Known limits:**
 
-- `merge_yaml.py` does not resolve NaC templates, variables or inheritance. The rules see what is written in `data/`, not defaults the module adds later.
+- The rules see the rendered model, including module defaults. Defaults could change which rules pass, which is why the first real run should confirm Part 4.
+- Rendering runs a targeted `terraform apply` in the validate job, so it needs the state backend and module access, and it records the model file in Terraform state.
 - Only four rules exist, and the NIST mappings are drafts.
 - The data contains plaintext lab passwords. Do not copy it to production.
 - The device state (running-config) check from the earlier guide is not in this version.
