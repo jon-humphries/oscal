@@ -1,6 +1,2 @@
-__pycache__/
-merged-*.json
-intent-*.json
-state-*.json
-kyverno-report.json
-flat/
+# Created by venv; see https://docs.python.org/3/library/venv.html
+*
