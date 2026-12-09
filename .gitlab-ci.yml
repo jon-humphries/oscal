@@ -1,74 +1,153 @@
-# One story: controls (OSCAL) -> checks -> report, with two engines.
-# Track A (OPA/Rego): IOS-XE Network as Code YAML (intent) and running-config (state).
-# Track B (Kyverno): Cisco Virtual Kubelet CiscoDevice resources on Kubernetes.
-# Both tracks map to NIST controls through OSCAL component definitions.
+# IOS-XE Network-as-Code pipeline with a compliance gate, driven by nac-cli (https://github.com/netascode/nac-cli)
+#
+# Flow: nac-validate -> opa-compliance (OPA/Rego, blocks on any violation) -> nac-plan -> nac-apply (manual) -> nac-test
+# The opa-compliance job needs `opa` (1.x), python3 and PyYAML in its container; see OPA_CI_IMAGE below.
+#
+# Required CI/CD variables (Settings > CI/CD > Variables):
+#   IOSXE_USERNAME   device username  (NETCONF)
+#   IOSXE_PASSWORD   device password  (masked)
+# Terraform state lives in GitLab's managed HTTP backend (TF_HTTP_* below).
 
-stages: [validate, prepare, check, report]
+image: python:3.12-slim
 
 variables:
-  IOSXE_DATA: examples/iosxe/good          # folder of IOS-XE *.nac.yaml files
-  CVK_DATA: examples/cvk/good              # CiscoDevice YAML for Kyverno (Track B)
-  KYVERNO_VERSION: v1.19.2                 # check the release page for the exact CLI asset name
-  IOSXE_STATE: examples/iosxe/state/good   # 'show running-config' files, one per device (<name>.cfg)
+  TERRAFORM_VERSION: "1.14.0"
+  TF_STATE_NAME: default
+  TF_HTTP_ADDRESS: ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/${TF_STATE_NAME}
+  TF_HTTP_LOCK_ADDRESS: ${TF_HTTP_ADDRESS}/lock
+  TF_HTTP_UNLOCK_ADDRESS: ${TF_HTTP_ADDRESS}/lock
+  TF_HTTP_LOCK_METHOD: POST
+  TF_HTTP_UNLOCK_METHOD: DELETE
+  TF_HTTP_RETRY_WAIT_MIN: "5"
+  TF_HTTP_USERNAME: gitlab-ci-token
+  TF_HTTP_PASSWORD: ${CI_JOB_TOKEN}
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  # One NETCONF session at a time keeps running-datastore locking deterministic.
+  TF_CLI_ARGS_plan: "-parallelism=1"
+  TF_CLI_ARGS_apply: "-parallelism=1"
+  # Image for the compliance job. Must contain `opa` on PATH. Default assumes the worker image has it.
+  OPA_CI_IMAGE: python:3.12-slim
+  OSCAL_COMPONENT: oscal/component-definition-iosxe.json
+  UV_CACHE_DIR: ${CI_PROJECT_DIR}/.cache/uv
+  PIP_CACHE_DIR: ${CI_PROJECT_DIR}/.cache/pip
 
-# 1. Are the OSCAL files valid? (Trestle checks schema and duplicate UUIDs on import.)
-oscal-validate:
+cache:
+  key: ${CI_COMMIT_REF_SLUG}
+  paths:
+    - .cache/
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+stages:
+  - validate
+  - compliance
+  - plan
+  - apply
+  - test
+
+.nac:
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq git curl unzip > /dev/null
+    # Allow `terraform init` to clone the private module repo (labuser/netascode).
+    # The netascode project must allow this project under Settings > CI/CD > Job token permissions.
+    - git config --global url."http://gitlab-ci-token:${CI_JOB_TOKEN}@198.18.128.201:8088/".insteadOf "http://198.18.128.201:8088/"
+    - curl -fsSL -o /tmp/tf.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+    - unzip -q -o /tmp/tf.zip -d /usr/local/bin
+    - pip install --quiet uv nac-cli
+    - nac setup
+    - nac init
+
+nac-validate:
+  extends: .nac
   stage: validate
-  image: python:3.12-slim
   script:
-    - pip install compliance-trestle
-    - mkdir -p /tmp/ws && cd /tmp/ws && trestle init
-    - |
-      for f in "$CI_PROJECT_DIR"/oscal/*.json; do
-        trestle import -f "$f" -o "$(basename "$f" .json)"
-      done
-
-# 2. Turn the inputs into JSON: merged YAML (intent) and parsed running-config (state).
-# To check a live device, add a job before this one that saves 'show running-config' to $IOSXE_STATE/<name>.cfg.
-prepare:
-  stage: prepare
-  image: python:3.12-slim
-  script:
-    - pip install pyyaml
-    - python scripts/merge_yaml.py "$IOSXE_DATA" > merged-iosxe.json
-    - python scripts/parse_running_config.py "$IOSXE_STATE" > state-iosxe.json
+    # Renders the model (model.yaml) and runs nac-validate (schema + semantic rules).
+    - nac validate --artifacts
   artifacts:
-    paths: [merged-iosxe.json, state-iosxe.json]
+    when: always
+    paths:
+      - validate.txt
+    expire_in: 1 week
 
-# 3. Track A: run the Rego rules. The IOS-XE rules run twice: on the intent and on the device state.
-rego:
-  stage: check
-  image:
-    name: openpolicyagent/opa:latest-debug   # pin a version tag for reproducible runs
-    entrypoint: [""]
-  needs: [prepare]
+opa-compliance:
+  stage: compliance
+  image: $OPA_CI_IMAGE
   script:
+    - command -v opa >/dev/null || { echo "opa not found in $OPA_CI_IMAGE"; exit 2; }
+    - pip install --quiet pyyaml
+    # 1. Policy unit tests: the rules themselves must be sound before they judge the data.
     - opa test policy/ -v
-    - opa eval --format json -i merged-iosxe.json -d policy/iosxe.rego "data.nac.iosxe.summary" > intent-iosxe.json
-    - opa eval --format json -i state-iosxe.json -d policy/iosxe.rego "data.nac.iosxe.summary" > state-iosxe-result.json
+    # 2. Merge the *.nac.yaml files in data/ into the single document the Rego reads.
+    - python3 scripts/merge_yaml.py data > merged-model.json
+    # 3. Evaluate the rules against the merged data model.
+    - opa eval --format json -i merged-model.json -d policy/iosxe.rego "data.nac.iosxe.summary" > opa-result.json
+    # 4. Join violations to NIST controls, write the HTML and JUnit artifacts, exit 1 on any violation.
+    - python3 scripts/compliance_report.py opa-result.json "$OSCAL_COMPONENT" merged-model.json compliance-report
   artifacts:
-    paths: [intent-iosxe.json, state-iosxe-result.json]
+    when: always
+    expose_as: "Compliance report"
+    paths:
+      - compliance-report/compliance.html
+      - compliance-report/junit.xml
+      - merged-model.json
+      - opa-result.json
+    reports:
+      junit: compliance-report/junit.xml
+    expire_in: 1 week
 
-# 3b. Track B: run Kyverno on the CiscoDevice resources. No cluster needed: the CLI reads files.
-kyverno-cvk:
-  stage: check
-  image: alpine:3.20
+nac-plan:
+  extends: .nac
+  stage: plan
   script:
-    - apk add --no-cache curl python3 py3-yaml
-    - curl -sSL "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/kyverno-cli_${KYVERNO_VERSION}_linux_x86_64.tar.gz" | tar xz kyverno
-    - ./kyverno apply kyverno/policies/cvk-device-baseline.yaml --resource "$(ls "$CVK_DATA"/*.yaml | paste -sd, -)" --policy-report --output-format json > kyverno-report.json || true
-    - python3 scripts/kyverno_to_summary.py kyverno/policies/cvk-device-baseline.yaml kyverno-report.json > intent-cvk.json
+    - nac plan --artifacts
+    # Idempotency gate: report whether the plan contains any change.
+    - |
+      python3 - <<'PY'
+      import json
+      changes = [r for r in json.load(open("plan.json")).get("resource_changes", [])
+                 if r["change"]["actions"] not in (["no-op"], ["read"])]
+      print(f"{len(changes)} resource change(s) planned")
+      for r in changes:
+          print(" ", r["change"]["actions"], r["address"])
+      PY
   artifacts:
-    paths: [kyverno-report.json, intent-cvk.json]
+    paths:
+      - plan.tfplan
+      - plan.txt
+      - plan.json
+      - .terraform.lock.hcl
+    expire_in: 1 week
 
-# 4. Join each result to its NIST control. Any failing control fails the pipeline.
-control-report:
-  stage: report
-  image: python:3.12-slim
-  needs: [rego, kyverno-cvk]
+nac-apply:
+  extends: .nac
+  stage: apply
   script:
-    - rc=0
-    - echo "== IOS-XE intent (YAML) ==";  python scripts/report.py intent-iosxe.json oscal/component-definition-iosxe.json || rc=1
-    - echo "== IOS-XE state (device) =="; python scripts/report.py state-iosxe-result.json oscal/component-definition-iosxe.json || rc=1
-    - echo "== Kubernetes: CiscoDevice (Kyverno) =="; python scripts/report.py intent-cvk.json oscal/component-definition-cvk.json || rc=1
-    - exit $rc
+    # Applies the saved plan.tfplan from the plan job.
+    - nac apply --auto-approve
+  dependencies:
+    - nac-plan
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+
+nac-test:
+  extends: .nac
+  stage: test
+  script:
+    # Verifies the deployed configuration on the devices (Robot/NETCONF, tests/templates).
+    - nac test
+  artifacts:
+    when: always
+    paths:
+      - tests/results/
+    reports:
+      junit: tests/results/xunit.xml
+    expire_in: 1 week
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
