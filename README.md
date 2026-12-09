@@ -1,6 +1,6 @@
 # Compliance as code for Cisco IOS-XE: OSCAL, OPA/Rego and Kyverno
 
-One OSCAL layer, two policy engines, two use cases. The full lab guide is the companion document.
+One OSCAL layer, two policy engines, two use cases. The full lab guide is in [`docs/lab-guide.md`](docs/lab-guide.md).
 
 | | Track A: OPA/Rego | Track B: Kyverno |
 |---|---|---|

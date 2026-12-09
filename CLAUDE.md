@@ -63,7 +63,7 @@ Tested locally: the Python scripts, on sample inputs. **Not run:** the Rego and 
 
 ## Related
 
-- The lab guide is a Claude Doc (not in this repo): https://claude.ai/artifact/8XHQxxhadcx8vG5cLo3CTn
+- The lab guide is in `docs/lab-guide.md` (a snapshot). The editable source is a Claude Doc: https://claude.ai/artifact/8XHQxxhadcx8vG5cLo3CTn
 - A slide deck for executives exists as a separate artifact; it predates the two-engine story and has not been updated.
 
 ## Next steps
