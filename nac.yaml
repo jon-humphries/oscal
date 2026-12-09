@@ -1,0 +1,20 @@
+# nac-cli configuration (https://github.com/netascode/nac-cli)
+# Schema, rules, defaults and base test templates are shipped by the module
+# (nac/manifest.yaml) and picked up automatically after `nac init`.
+data:
+  paths:
+    - data/
+
+validate:
+  # Schema and semantic rules from the public netascode/terraform-iosxe-nac-iosxe repo
+  schema: schema/schema.yaml
+  rules:
+    - schema/rules/
+
+test:
+  templates: tests/templates
+  output: tests/results
+
+tools:
+  terraform:
+    engine: terraform

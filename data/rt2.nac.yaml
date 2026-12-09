@@ -1,0 +1,76 @@
+---
+# Configuration imported from the running-config of RT2 (198.18.128.221).
+# NOTE: deliberately weak baseline (telnet, http, default SNMP, plaintext passwords,
+# no banner, no exec timeout) so compliance can be checked later with OSCAL Compass.
+iosxe:
+  devices:
+    - name: RT2
+      configuration:
+        system:
+          hostname: RT2
+          ip_domain_name: lab.local
+          login_on_success_log: true
+          http:
+            server: true
+            secure_server: false
+          ssh:
+            version: "2"
+        service:
+          password_encryption: false
+        aaa:
+          new_model: true
+          authentication:
+            logins:
+              - name: default
+                methods: [local]
+          authorization:
+            execs:
+              - name: default
+                methods: [local]
+          usernames:
+            - name: cisco
+              privilege: 15
+              password_encryption: "0"
+              password: C1sco12345
+            - name: admin
+              privilege: 15
+              password_encryption: "0"
+              password: admin
+        interfaces:
+          ethernets:
+            - type: GigabitEthernet
+              id: "1"
+              ipv4:
+                address: 198.18.128.221
+                address_mask: 255.255.192.0
+        routing:
+          static_routes:
+            - prefix: 0.0.0.0
+              mask: 0.0.0.0
+              next_hops:
+                - ip: 198.18.128.1
+        line:
+          consoles:
+            - number: 0
+              logging_synchronous: true
+          vtys:
+            - number_from: 0
+              number_to: 4
+              exec_timeout_minutes: 0
+              exec_timeout_seconds: 0
+              transport_input_all: true
+            - number_from: 5
+              number_to: 15
+              exec_timeout_minutes: 0
+              exec_timeout_seconds: 0
+              transport_input_all: true
+        cdp:
+          run: true
+        lldp:
+          run: true
+        snmp_server:
+          snmp_communities:
+            - name: public
+              permission: ro
+            - name: private
+              permission: rw

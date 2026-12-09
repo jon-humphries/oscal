@@ -1,0 +1,11 @@
+---
+# Router inventory. CHANGE `host` (NETCONF, port 830; use ip:port to override).
+# Credentials come from the IOSXE_USERNAME / IOSXE_PASSWORD environment variables.
+iosxe:
+  devices:
+    - name: RT1
+      host: 198.18.128.220
+    - name: RT2
+      host: 198.18.128.221
+    - name: RT3
+      host: 198.18.128.222
